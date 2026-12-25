@@ -535,6 +535,7 @@ function CraftSim.INIT:HookToProfessionsFrame()
 	end
 	professionFrameHooked = true
 
+	local restoreLastRecipeTimer
 	ProfessionsFrame:HookScript("OnShow",
 		function()
 			CraftSim.MODULES:UpdateVisibilityByContext()
@@ -542,11 +543,23 @@ function CraftSim.INIT:HookToProfessionsFrame()
 
 			CraftSim.INIT.lastRecipeID = nil
 			if CraftSim.DB.OPTIONS:Get("OPEN_LAST_RECIPE") then
-				C_Timer.After(1, function()
+				restoreLastRecipeTimer = C_Timer.NewTimer(1, function()
+					restoreLastRecipeTimer = nil
+					local craftingPage = ProfessionsFrame.CraftingPage
+					if not craftingPage:IsVisible() or InCombatLockdown() or not C_TradeSkillUI.IsTradeSkillReady()
+						or not Professions.InLocalCraftingMode() then
+						return
+					end
+
 					local professionInfo = ProfessionsFrame:GetProfessionInfo()
-					local profession = professionInfo.parentProfessionName
-					if CraftSim.OPTIONS.lastOpenRecipeID[profession] then
-						C_TradeSkillUI.OpenRecipe(CraftSim.OPTIONS.lastOpenRecipeID[profession])
+					local recipeID = professionInfo and CraftSim.OPTIONS.lastOpenRecipeID[professionInfo.professionID]
+					local currentRecipe = craftingPage.SchematicForm:GetRecipeInfo()
+					if recipeID and (not currentRecipe or currentRecipe.recipeID ~= recipeID) then
+						local recipeInfo = Professions.GetFirstRecipe(C_TradeSkillUI.GetRecipeInfo(recipeID))
+						if recipeInfo then
+							-- The profession is already open. Select the recipe in its crafting page.
+							craftingPage:SelectRecipe(recipeInfo)
+						end
 					end
 				end)
 			end
@@ -589,6 +602,10 @@ function CraftSim.INIT:HookToProfessionsFrame()
 	end
 
 	ProfessionsFrame:HookScript("OnHide", function()
+		if restoreLastRecipeTimer then
+			restoreLastRecipeTimer:Cancel()
+			restoreLastRecipeTimer = nil
+		end
 		craftingOrdersPreloadPendingProfessionID = nil
 		craftingOrdersCanRequest = false
 		cancelCraftingOrdersPreloadFallback()
@@ -608,10 +625,10 @@ function CraftSim.INIT:HookToProfessionsFrame()
 	ProfessionsFrame.CraftingPage:HookScript("OnHide",
 		function()
 			local professionInfo = ProfessionsFrame:GetProfessionInfo()
-			local profession = professionInfo.parentProfessionName
+			local professionID = professionInfo and professionInfo.professionID
 			local recipeInfo = ProfessionsFrame.CraftingPage.SchematicForm:GetRecipeInfo()
-			if profession and recipeInfo then
-				CraftSim.OPTIONS.lastOpenRecipeID[profession] = recipeInfo.recipeID
+			if professionID and professionID > 0 and recipeInfo and Professions.InLocalCraftingMode() then
+				CraftSim.OPTIONS.lastOpenRecipeID[professionID] = recipeInfo.recipeID
 			end
 		end)
 end
